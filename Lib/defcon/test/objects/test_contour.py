@@ -370,6 +370,49 @@ class ContourTest(unittest.TestCase):
              (543, 700, None), (350, 700, "curve"), (157, 700, None),
              (0, 543, None)])
 
+    def test_split_quadratic(self):
+        pen = self.glyph.getPen()
+        pen.moveTo((0, 0))
+        pen.qCurveTo((40, 80), (80, 80), (120, 0))
+        pen.endPath()
+        contour = self.glyph[0]
+        before = simpleSegment(contour)
+        self.assertEqual(contour.positionForProspectivePointInsertionAtSegmentAndT(1, .75),
+                         ((85, 60), True))
+        self.assertEqual(simpleSegment(contour), before)
+        contour.splitAndInsertPointAtSegmentAndT(1, .75)
+        self.assertEqual(simpleSegment(contour), [
+            (0, 0, "move"), (40, 80, None), (60, 80, "qcurve"),
+            (70, 80, None), (85, 60, "qcurve"), (100, 40, None), (120, 0, "qcurve")])
+        self.assertTrue(contour[2].smooth)
+        self.assertTrue(contour[4].smooth)
+
+    def test_split_quadratic_at_implied_point(self):
+        pen = self.glyph.getPen()
+        pen.moveTo((0, 0))
+        pen.qCurveTo((40, 80), (80, 80), (120, 0))
+        pen.endPath()
+        contour = self.glyph[0]
+        controls = list(contour)[1:3]
+        contour.splitAndInsertPointAtSegmentAndT(1, .5)
+        self.assertEqual(simpleSegment(contour), [
+            (0, 0, "move"), (40, 80, None), (60, 80, "qcurve"), (80, 80, None),
+            (120, 0, "qcurve")])
+        self.assertEqual([contour[1], contour[3]], controls)
+
+    def test_split_closed_quadratic_without_on_curves(self):
+        pen = self.glyph.getPen()
+        pen.qCurveTo((0, 0), (80, 0), (80, 80), (0, 80), None)
+        pen.endPath()
+        contour = self.glyph[0]
+        self.assertEqual(contour.positionForProspectivePointInsertionAtSegmentAndT(0, .125),
+                         ((10, 10), True))
+        contour.splitAndInsertPointAtSegmentAndT(0, .125)
+        self.assertEqual(simpleSegment(contour), [
+            (0, 40, "qcurve"), (0, 20, None), (10, 10, "qcurve"), (20, 0, None),
+            (40, 0, "qcurve"), (80, 0, None), (80, 80, None), (0, 80, None)])
+        self.assertFalse(contour.open)
+
     def test_identifier(self):
         glyph = Glyph()
         contour = Contour()

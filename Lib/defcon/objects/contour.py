@@ -559,7 +559,8 @@ class Contour(BaseObject):
         """
         Get the precise coordinates and a boolean indicating
         if the point will be smooth for the given **segmentIndex**
-        and **t**.
+        and **t**. For a quadratic segment with multiple control points,
+        each quadratic arc covers an equal portion of the interval from 0 to 1.
         """
         return self._splitAndInsertAtSegmentAndT(segmentIndex, t, False)
 
@@ -575,12 +576,18 @@ class Contour(BaseObject):
     def _splitAndInsertAtSegmentAndT(self, segmentIndex, t, insert):
         segments = self.segments
         segment = segments[segmentIndex]
+        if segment[-1].segmentType is None:
+            # A closed TrueType contour can consist entirely of off-curve points.
+            return self._splitQuadraticAtT(segment, t, insert)
+        if segment[-1].segmentType == "qcurve" and len(segment) > 1:
+            return self._splitQuadraticAtT(segment[:-1], t, insert)
         segment.insert(0, segments[segmentIndex-1][-1])
         firstPoint = segment[0]
         lastPoint = segment[-1]
         segmentType = lastPoint.segmentType
         segment = [(point.x, point.y) for point in segment]
-        if segmentType == "line":
+        if segmentType in ("line", "qcurve"):
+            # Without control points a qcurve is a straight line.
             (x1, y1), (x2, y2) = segment
             x = x1 + (x2 - x1) * t
             y = y1 + (y2 - y1) * t
@@ -594,7 +601,6 @@ class Contour(BaseObject):
             insertionPoint = tuple(pt4)
             pointWillBeSmooth = True
         else:
-            # XXX could be a quad. in that case, we could handle it.
             raise NotImplementedError("unknown segment type: %s" % segmentType)
         if insert:
             firstPointIndex = self._points.index(firstPoint)
@@ -611,6 +617,49 @@ class Contour(BaseObject):
             self._points = firstPoints + newPoints + lastPoints
             self.dirty = True
         return insertionPoint, pointWillBeSmooth
+
+    def _splitQuadraticAtT(self, controls, t, insert):
+        # Each off-curve point controls one quadratic arc. Give the arcs equal
+        # intervals of t, with an implied on-curve halfway between controls.
+        scaledT = t * len(controls)
+        arcIndex = max(0, min(int(scaledT), len(controls) - 1))
+        localT = scaledT - arcIndex
+        control = controls[arcIndex]
+        index = self._points.index(control)
+        previous = self._points[index - 1]
+        following = self._points[(index + 1) % len(self._points)]
+
+        def endpoint(neighbor):
+            if neighbor.segmentType is not None:
+                return neighbor.x, neighbor.y
+            return (neighbor.x + control.x) / 2, (neighbor.y + control.y) / 2
+
+        start, end = endpoint(previous), endpoint(following)
+        if localT in (0, 1):
+            neighbor, pos = (previous, start) if localT == 0 else (following, end)
+            if neighbor.segmentType is not None:
+                return pos, neighbor.smooth
+            if insert:
+                self.insertPoint(index + int(localT), self._pointClass(pos, segmentType="qcurve", smooth=True))
+            return pos, True
+
+        left, right = bezierTools.splitQuadraticAtT(start, (control.x, control.y), end, localT)
+        pos = left[-1]
+        if insert:
+            # Moving a control would also move its neighboring implied points.
+            # Make those explicit first so the adjacent arcs keep their shape.
+            points = []
+            if previous.segmentType is None:
+                points.append(self._pointClass(start, segmentType="qcurve", smooth=True))
+            control.x, control.y = left[1]
+            points.extend([control, self._pointClass(pos, segmentType="qcurve", smooth=True),
+                           self._pointClass(right[1])])
+            if following.segmentType is None:
+                points.append(self._pointClass(end, segmentType="qcurve", smooth=True))
+            self._points[index:index + 1] = points
+            self.postNotification("Contour.PointsChanged")
+            self.dirty = True
+        return tuple(pos), True
 
     # -----------
     # Pen methods
