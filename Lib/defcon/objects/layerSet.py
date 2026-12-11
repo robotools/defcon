@@ -23,11 +23,12 @@ class LayerSet(BaseObject):
     - LayerSet.LayerWillBeDeleted
     - LayerSet.LayerNameChanged
 
-    This object behaves like a dict. For example, to get a particular
-    layer::
+    Look up a layer by name::
 
         layer = layerSet["layer name"]
 
+    Iterating over the layer set yields layer objects in :attr:`layerOrder`
+    order. Use :attr:`layerOrder` to get the list of layer names.
     If the layer name is None, the default layer will be retrieved.
 
     Note: It's up to the caller to ensure that a default layer is present
