@@ -335,11 +335,15 @@ class Contour(BaseObject):
             and nextSegment[-1].segmentType == "line"):
             for point in segment:
                 self._points.remove(point)
+                if point.identifier is not None:
+                    self.identifiers.discard(point.identifier)
             # if we're removing a move segment, we need to forward the move to
             # the next on curve
             if segment[-1].segmentType == "move":
                 for point in nextSegment[:-1]:
                     self._points.remove(point)
+                    if point.identifier is not None:
+                        self.identifiers.discard(point.identifier)
                 nextSegment[-1].segmentType = "move"
         # if have a curve, do the preservation
         else:
@@ -383,6 +387,8 @@ class Contour(BaseObject):
             # remove the segment
             for point in segment:
                 self._points.remove(point)
+                if point.identifier is not None:
+                    self.identifiers.discard(point.identifier)
             # if the next segment type isn't a curve, make it one
             if not nextSegment[-1].segmentType == "curve":
                 nextSegment[-1].segmentType = "curve"

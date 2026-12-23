@@ -268,6 +268,24 @@ class ContourTest(unittest.TestCase):
              [(543, 0, None), (700, 157, None), (700, 350, "curve")],
              [(700.0, 736.0, None), (0.0, 736.0, None), (0, 350, "curve")]])
 
+    def test_removeSegment_removes_identifiers(self):
+        # #94: identifiers of removed points must leave glyph.identifiers
+        glyph = Glyph()
+        pen = glyph.getPen()
+        pen.moveTo((100, 100))
+        pen.lineTo((200, 100))
+        pen.lineTo((200, 200))
+        pen.closePath()
+        contour = glyph[0]
+        for point in contour:
+            contour.generateIdentifierForPoint(point)
+        removed = contour.segments[0][-1].identifier
+        contour.removeSegment(0)
+        self.assertNotIn(removed, glyph.identifiers)
+        self.assertEqual(
+            glyph.identifiers,
+            set(p.identifier for p in contour if p.identifier is not None))
+
     def test_offCurveOnlySegement(self):
         font = Font()
         glyph = font.newGlyph("offCurveOnly")
