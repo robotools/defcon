@@ -244,6 +244,11 @@ class Contour(BaseObject):
         self._clear()
 
     def _clear(self, postNotification=True):
+        # free the point identifiers (#86)
+        identifiers = self.identifiers
+        for point in self._points:
+            if point.identifier is not None:
+                identifiers.discard(point.identifier)
         # clear the internal storage
         self._points = []
         # reset the clockwise cache
@@ -279,6 +284,11 @@ class Contour(BaseObject):
         self._clear(postNotification=False)
         # set the points back into this contour
         self._points = otherContour._points
+        # restore the point identifiers freed by _clear above
+        identifiers = self.identifiers
+        for point in self._points:
+            if point.identifier is not None:
+                identifiers.add(point.identifier)
         # post a notification
         self.postNotification("Contour.WindingDirectionChanged", data=dict(oldValue=oldDirection, newValue=self.clockwise))
         self.postNotification("Contour.PointsChanged")
