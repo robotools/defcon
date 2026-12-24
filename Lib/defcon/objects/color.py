@@ -14,45 +14,54 @@ class Color(str):
     """
 
     def __new__(self, value):
+        # keep the exact components of another Color (#236)
+        components = getattr(value, "_components", None)
         # convert from string
         if isinstance(value, str):
             value = _stringToSequence(value)
         r, g, b, a = value
+        if components is not None:
+            r, g, b, a = components
         # validate the values
         color = (("r", r), ("g", g), ("b", b), ("a", a))
         for component, v in color:
             if v < 0 or v > 1:
                 raise ValueError("The color for %s (%s) is not between 0 and 1." % (component, str(v)))
         # convert back to a normalized string
-        r = _stringify(r)
-        g = _stringify(g)
-        b = _stringify(b)
-        a = _stringify(a)
-        s = ",".join((r, g, b, a))
+        s = ",".join((_stringify(r), _stringify(g), _stringify(b), _stringify(a)))
         # call the super
-        return super(Color, self).__new__(Color, s)
+        obj = super(Color, self).__new__(Color, s)
+        # the string above is rounded, so remember the exact
+        # components for iteration and the component attributes
+        obj._components = (r, g, b, a)
+        return obj
+
+    def _get_components(self):
+        components = getattr(self, "_components", None)
+        if components is None:
+            components = _stringToSequence(self)
+        return components
 
     def __iter__(self):
-        value = _stringToSequence(self)
-        return iter(value)
+        return iter(self._get_components())
 
     def _get_r(self):
-        return _stringToSequence(self)[0]
+        return self._get_components()[0]
 
     r = property(_get_r, "The red component.")
 
     def _get_g(self):
-        return _stringToSequence(self)[1]
+        return self._get_components()[1]
 
     g = property(_get_g, "The green component.")
 
     def _get_b(self):
-        return _stringToSequence(self)[2]
+        return self._get_components()[2]
 
     b = property(_get_b, "The blue component.")
 
     def _get_a(self):
-        return _stringToSequence(self)[3]
+        return self._get_components()[3]
 
     a = property(_get_a, "The alpha component.")
 

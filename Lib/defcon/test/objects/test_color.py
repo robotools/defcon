@@ -20,6 +20,10 @@ class ColorTest(unittest.TestCase):
     def test_from_tuple(self):
         self.assertEqual(tuple(Color((1, 1, 1, 1))), (1, 1, 1, 1))
 
+    def test_from_tuple_2(self):
+        testTuple = (0xF0/255, 0x0F/255, 0x80/255, 0x08/255)
+        self.assertEqual(tuple(Color(testTuple)), testTuple)
+
     def test_to_string(self):
         self.assertEqual(Color((0, 0, 0, 0)), "0,0,0,0")
         self.assertEqual(Color((1, .1, .01, .001)), "1,0.1,0.01,0.001")
