@@ -390,6 +390,54 @@ class ContourTest(unittest.TestCase):
         self.assertEqual(contour.identifier, "contour 2")
         self.assertEqual(sorted(glyph.identifiers), ["contour 1", "contour 2"])
 
+    def test_clear_frees_point_identifiers(self):
+        glyph = Glyph()
+        pen = glyph.getPointPen()
+        pen.beginPath(identifier="contour 1")
+        pen.addPoint((0, 0), identifier="point 1")
+        pen.addPoint((0, 50), identifier="point 2")
+        pen.endPath()
+        contour = glyph[0]
+        contour.clear()
+        self.assertEqual(sorted(glyph.identifiers), ["contour 1"])
+        # the freed identifiers can be used again
+        contour.addPoint((50, 50), identifier="point 1")
+        self.assertEqual(sorted(glyph.identifiers),
+                         ["contour 1", "point 1"])
+
+    def test_set_data_from_serialization_roundtrip(self):
+        glyph = Glyph()
+        pen = glyph.getPointPen()
+        pen.beginPath(identifier="contour 1")
+        pen.addPoint((0, 0), identifier="point 1")
+        pen.addPoint((0, 50), identifier="point 2")
+        pen.endPath()
+        contour = glyph[0]
+        data = contour.getDataForSerialization()
+        contour.setDataFromSerialization(data)
+        self.assertEqual([point.identifier for point in contour],
+                         ["point 1", "point 2"])
+        self.assertEqual(sorted(glyph.identifiers),
+                         ["contour 1", "point 1", "point 2"])
+
+    def test_reverse_keeps_point_identifiers(self):
+        glyph = Glyph()
+        pen = glyph.getPointPen()
+        pen.beginPath(identifier="contour 1")
+        pen.addPoint((0, 0), segmentType="line", identifier="point 1")
+        pen.addPoint((0, 50), segmentType="line", identifier="point 2")
+        pen.addPoint((50, 50), segmentType="line", identifier="point 3")
+        pen.endPath()
+        contour = glyph[0]
+        contour.reverse()
+        self.assertEqual(
+            sorted(point.identifier for point in contour),
+            ["point 1", "point 2", "point 3"])
+        self.assertEqual(sorted(glyph.identifiers),
+                         ["contour 1", "point 1", "point 2", "point 3"])
+        glyph.removeContour(contour)
+        self.assertEqual(sorted(glyph.identifiers), [])
+
     def test_correct_direction_same_area(self):
         glyph = Glyph()
         pen = glyph.getPointPen()
