@@ -345,6 +345,29 @@ class LayerTest(unittest.TestCase):
         font.save()
         self.assertEqual(Font(path).layers.defaultLayer.name, "somethingElse")
 
+    def test_change_default_layer_save(self):
+        # https://github.com/robotools/defcon/issues/92
+        from defcon.errors import DefconError
+        path = getTestFontCopyPath()
+        font = Font()
+        font.newGlyph("b").width = 200
+        font.newLayer("test")
+        font.layers["test"].newGlyph("a").width = 100
+        font.save(path)
+        font = Font(path)
+        font.layers.defaultLayer = font.layers["test"]
+        # a non-default layer named "public.default" cannot be written
+        with self.assertRaises(DefconError):
+            font.save()
+        # renaming the layer first makes the save work
+        font.layers["public.default"].name = "foreground"
+        font.save()
+        font = Font(path)
+        self.assertEqual(font.layers.defaultLayer.name, "test")
+        self.assertEqual(font.layers.layerOrder, ["foreground", "test"])
+        self.assertEqual(font.layers["foreground"]["b"].width, 200)
+        self.assertEqual(font.layers["test"]["a"].width, 100)
+
 
 if __name__ == "__main__":
     unittest.main()

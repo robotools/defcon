@@ -834,8 +834,16 @@ class Font(BaseObject):
 
         # sanity checks on layer data before doing anything destructive
         assert self.layers.defaultLayer is not None
-        if self.layers.defaultLayer.name != "public.default":
-            assert "public.default" not in self.layers.layerOrder
+        if self.layers.defaultLayer.name != "public.default" \
+                and "public.default" in self.layers.layerOrder:
+            # the UFO format reserves the name "public.default" for the
+            # default layer, so a font in this state cannot be written
+            from defcon.errors import DefconError
+            raise DefconError(
+                "The layer named \"public.default\" is not the default "
+                "layer. Rename it or make it the default layer before "
+                "saving."
+            )
         ## work out the format version
         # if None is given, fallback to the one that
         # came in when the UFO was loaded
