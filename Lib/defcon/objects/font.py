@@ -1,4 +1,7 @@
 from __future__ import absolute_import
+from copy import deepcopy
+from types import MemberDescriptorType
+import weakref
 import os
 import re
 import tempfile
@@ -11,6 +14,7 @@ from defcon.objects.kerning import Kerning
 from defcon.objects.groups import Groups
 from defcon.objects.features import Features
 from defcon.objects.lib import Lib
+from defcon.objects.image import Image
 from defcon.objects.imageSet import ImageSet
 from defcon.objects.dataSet import DataSet
 from defcon.objects.guideline import Guideline
@@ -1731,6 +1735,113 @@ class Font(BaseObject):
             if value is None:
                 del hintData[key]
         libCopy["org.robofab.postScriptHintData"] = hintData
+
+    def _objectsForCopy(self):
+        # Only visit objects that have already been loaded by the caller.
+        yield from (self, self.layers, self._info, self._groups, self._kerning,
+                    self._features, self._lib, self._tempLib, self.images, self.data)
+        yield from self._guidelines
+        for layer in self.layers:
+            yield from (layer, layer._lib, layer._tempLib, layer._unicodeData)
+            for glyph in layer._glyphs.values():
+                yield from (glyph, glyph._lib, glyph._tempLib, glyph._image)
+                yield from glyph._contours
+                yield from glyph._components
+                yield from glyph._anchors
+                yield from glyph._guidelines
+
+    def __deepcopy__(self, memo=None):
+        """Copy the font in memory, detached from its file and external observers."""
+        if memo is None:
+            memo = {}
+        objects = [obj for obj in self._objectsForCopy() if obj is not None]
+
+        # Allocate the entire tree first. Application attributes and tempLibs
+        # can refer to any other object in the font, including their owner.
+        copies = {}
+        for obj in objects:
+            clone = type(obj).__new__(type(obj))
+            BaseObject._init(clone)
+            if isinstance(clone, Image):
+                # Image cleanup follows these links even if a later copy fails.
+                clone._font = clone._glyph = None
+            copies[id(obj)] = clone
+        dispatcher = None
+        if self.dispatcher is not None:
+            dispatcher = self.dispatcher._copyObservations(copies)
+            copies[id(self.dispatcher)] = dispatcher
+        memo.update(copies)
+        font = copies[id(self)]
+        font._path = font._reader = None
+        layers = copies[id(self.layers)]
+        layers._defaultLayer = copies.get(id(self.layers.defaultLayer))
+        layers._layerActionHistory = []
+        for layer in self.layers:
+            copies[id(layer)]._glyphSet = None
+            copies[id(layer)]._scheduledForDeletion = {}
+        for files in (self.images, self.data):
+            copies[id(files)]._scheduledForDeletion = {}
+
+        def copyAttribute(value):
+            # Subclasses can define their own __deepcopy__.
+            if type(value) is weakref.ReferenceType:
+                target = copies.get(id(value()))
+                if target is not None:
+                    return weakref.ref(target)
+            return deepcopy(value, memo)
+
+        for obj in objects:
+            clone = copies[id(obj)]
+            # Keep the fresh BaseObject state (caches, disk stamps and undo).
+            for key, value in vars(obj).items():
+                if key not in vars(clone):
+                    vars(clone)[key] = copyAttribute(value)
+            for cls in type(obj).__mro__:
+                if "__slots__" not in vars(cls):
+                    continue
+                for slot in vars(cls).values():
+                    if not isinstance(slot, MemberDescriptorType):
+                        continue
+                    try:
+                        value = slot.__get__(obj)
+                    except AttributeError:
+                        continue
+                    try:
+                        slot.__get__(clone)
+                    except AttributeError:
+                        slot.__set__(clone, copyAttribute(value))
+            if isinstance(obj, Image):
+                clone._font = copyAttribute(obj._font)
+                clone._glyph = copyAttribute(obj._glyph)
+            if isinstance(obj, dict):
+                dict.update(clone, deepcopy(dict(obj), memo))
+
+        font._dispatcher = dispatcher
+        if self._path is not None:
+            # Load the remaining data on the copy, keeping the original lazy.
+            if dispatcher is not None:
+                dispatcher.disableNotifications()
+            font._path, font._reader = self._path, getattr(self, "_reader", None)
+            try:
+                for attr in ("info", "groups", "kerning", "features", "lib"):
+                    obj = getattr(font, attr)
+                    obj._dataOnDisk = obj._dataOnDiskTimeStamp = None
+                for layer in self.layers:
+                    target = copies[id(layer)]
+                    target._glyphSet = layer._glyphSet
+                    for glyph in target:
+                        glyph._dataOnDisk = glyph._dataOnDiskTimeStamp = None
+                for files in (font.images, font.data):
+                    for name in files.fileNames:
+                        files[name]
+                        files._data[name].update(dirty=True, onDisk=False, onDiskModTime=None)
+            finally:
+                font._path = font._reader = None
+                for layer in font.layers:
+                    layer._glyphSet = None
+                if dispatcher is not None:
+                    dispatcher.enableNotifications()
+        return font
 
     # -----------------------------
     # Serialization/Deserialization

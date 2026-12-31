@@ -54,6 +54,24 @@ class NotificationCenter(object):
         self._disabled = {}
         self._identifierRegistry = {}
 
+    def _copyObservations(self, copies):
+        """Keep observations within the copied object tree."""
+        dispatcher = type(self)()
+        for key, observers in self._registry.items():
+            notification, ref = key
+            observable = None
+            if ref is not None:
+                observable = copies.get(id(ref()))
+                if observable is None:
+                    continue
+            identifiers = self._identifierRegistry.get(key, {})
+            for observer, method in observers.items():
+                target = copies.get(id(observer()))
+                if target is not None:
+                    dispatcher.addObserver(target, method, notification, observable,
+                                           identifiers.get(observer))
+        return dispatcher
+
     # -----
     # Basic
     # -----
